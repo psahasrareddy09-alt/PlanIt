@@ -553,6 +553,16 @@ html[data-theme=spiderman] .popw{clip-path:polygon(50% 0,61% 20%,85% 8%,78% 32%,
     <div class="page" id="page-settings">
       <div class="page-title">Settings</div>
       <div class="page-sub">Personalise your Plan It.</div>
+      <div class="settings-section" id="planit-account-section">
+        <div class="settings-section-title">Account &amp; sync</div>
+        <div class="settings-row" style="align-items:center;gap:12px;flex-wrap:wrap">
+          <div style="flex:1;min-width:180px"><div id="planit-account-status" style="font-weight:600">Not signed in</div><div id="planit-account-detail" style="font-size:12px;opacity:.7;margin-top:3px">Sign in to sync your PlanIt data across devices.</div></div>
+          <button class="btn btn-primary" type="button" onclick="planItOpenAccount()">Sign in / Create account</button>
+          <button class="btn" id="planit-signout" type="button" onclick="planItSignOut()" style="display:none">Sign out</button>
+        </div>
+        <div id="planit-sync-status" style="font-size:12px;opacity:.7;margin-top:8px" aria-live="polite">Your existing browser data stays on this device until you choose to sync it.</div>
+      </div>
+
       <div class="settings-section">
         <div class="settings-section-title">Profile &amp; appearance</div>
         <div class="settings-row"><label class="settings-label" for="set-name">Your name</label><input class="settings-select" id="set-name" maxlength="30" onchange="S().name=this.value.trim();save();setGreeting()" style="width:170px"></div>
@@ -718,7 +728,7 @@ var notesTimer=null;
 // Guest mode is temporary (memory only); cloud mode will be connected after
 // Firebase Authentication and Firestore are configured.
 var PLANIT_STORAGE_KEY='planit_v1';
-var planitStorageMode='local'; // 'local' | 'guest' | 'cloud' (cloud is added in a later step)
+var planitStorageMode=(function(){try{return sessionStorage.getItem('planit_guest_mode')==='1'?'guest':'local';}catch(e){return 'local';}})(); // 'local' | 'guest' | 'cloud'
 var planitGuestState=null;
 
 function clonePlanItState(value){
@@ -743,8 +753,8 @@ function save(){
     return true;
   }
   if(planitStorageMode==='cloud'){
-    // Cloud persistence will be implemented with Firebase in a later step.
-    console.warn('PlanIt cloud storage is not configured yet; local data was not changed.');
+    if(typeof window.planItCloudSave==='function'){window.planItCloudSave(clonePlanItState(state));return true;}
+    console.warn('PlanIt cloud storage is not ready; local data was not changed.');
     return false;
   }
   try{
@@ -761,6 +771,7 @@ function save(){
 function setPlanItStorageMode(mode,initialState){
   if(mode!=='local'&&mode!=='guest'&&mode!=='cloud') throw new Error('Unknown PlanIt storage mode.');
   planitStorageMode=mode;
+  try{if(mode==='guest')sessionStorage.setItem('planit_guest_mode','1');else sessionStorage.removeItem('planit_guest_mode');}catch(e){}
   if(mode==='guest') planitGuestState=clonePlanItState(initialState);
   else if(mode==='local') planitGuestState=null;
   state=mode==='guest' ? clonePlanItState(planitGuestState) : loadState();
@@ -1888,6 +1899,78 @@ renderDaily();
   });
 })();
 setMot();
+</script>
+
+<style>
+#planit-account-dialog{position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.68);display:none;align-items:center;justify-content:center;padding:18px}
+#planit-account-dialog.open{display:flex}
+#planit-account-dialog .pa-card{width:min(440px,100%);background:var(--panel,#20202a);color:var(--text,#fff);border:1px solid var(--border,rgba(255,255,255,.12));border-radius:18px;padding:22px;box-shadow:0 18px 60px #0008}
+#planit-account-dialog input{width:100%;box-sizing:border-box;margin:6px 0 12px;padding:11px;border-radius:9px;border:1px solid var(--border,rgba(255,255,255,.2));background:var(--bg,#15151d);color:inherit}
+#planit-account-dialog .pa-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+#planit-account-dialog .pa-actions button{flex:1}
+#planit-account-dialog .pa-muted{font-size:12px;opacity:.72;line-height:1.5}
+#planit-account-message{font-size:13px;min-height:20px;margin:6px 0}
+</style>
+<div id="planit-account-dialog" role="dialog" aria-modal="true" aria-labelledby="planit-account-title">
+ <div class="pa-card">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2 id="planit-account-title" style="margin:0;font-size:20px">Your PlanIt account</h2><button type="button" class="btn" onclick="planItCloseAccount()" aria-label="Close">✕</button></div>
+  <p class="pa-muted">Sign in to keep your data synced to your private account. Your existing browser data will not be replaced without your confirmation.</p>
+  <label for="planit-auth-email">Email</label><input id="planit-auth-email" type="email" autocomplete="email" placeholder="you@example.com">
+  <label for="planit-auth-password">Password</label><input id="planit-auth-password" type="password" autocomplete="current-password" placeholder="At least 6 characters">
+  <div id="planit-account-message" role="status" aria-live="polite"></div>
+  <div class="pa-actions"><button class="btn btn-primary" type="button" onclick="planItEmailSignIn()">Sign in</button><button class="btn" type="button" onclick="planItCreateAccount()">Create account</button></div>
+  <div class="pa-actions"><button class="btn" type="button" onclick="planItGoogleSignIn()">Continue with Google</button><button class="btn" type="button" onclick="planItContinueGuest()">Continue as Guest</button></div>
+  <p class="pa-muted" style="margin-bottom:0">Guest data is temporary and is cleared when this page session ends. Signing in is required for cloud sync.</p>
+ </div>
+</div>
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import { getAuth,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,GoogleAuthProvider,signInWithPopup,signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import { getFirestore,doc,getDoc,setDoc,serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+const firebaseConfig = {
+ apiKey:"AIzaSyCo9pBPNuxk5UN7QouZjD0MS2chwyCMyo0",
+ authDomain:"planit-6a5f2.firebaseapp.com",
+ projectId:"planit-6a5f2",
+ storageBucket:"planit-6a5f2.firebasestorage.app",
+ messagingSenderId:"715262790961",
+ appId:"1:715262790961:web:38c0c7a32c76ba50efb410"
+};
+const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app);
+let currentUser=null,saveTimer=null,applyingRemoteState=false,writeQueue=Promise.resolve();
+const el=id=>document.getElementById(id);
+function sayMessage(t,error=false){const x=el('planit-account-message');if(x){x.textContent=t||'';x.style.color=error?'#f87171':'inherit';}}
+function sync(t){const x=el('planit-sync-status');if(x)x.textContent=t;}
+function authError(e){const m={'auth/invalid-credential':'Email or password is incorrect.','auth/email-already-in-use':'An account already exists for this email.','auth/weak-password':'Choose a password with at least 6 characters.','auth/popup-closed-by-user':'Google sign-in was cancelled.','auth/unauthorized-domain':'Add this website domain in Firebase Authentication → Settings → Authorized domains.'};return m[e?.code]||e?.message||'Authentication failed. Please try again.';}
+function refresh(user){const a=el('planit-account-status'),d=el('planit-account-detail'),o=el('planit-signout');if(a)a.textContent=user?'Signed in':'Not signed in';if(d)d.textContent=user?(user.email||'Google account'):'Sign in to sync your PlanIt data across devices.';if(o)o.style.display=user?'':'none';}
+window.planItOpenAccount=()=>{el('planit-account-dialog').classList.add('open');sayMessage('');};
+window.planItCloseAccount=()=>el('planit-account-dialog').classList.remove('open');
+window.planItEmailSignIn=async()=>{const email=el('planit-auth-email').value.trim(),password=el('planit-auth-password').value;if(!email||!password)return sayMessage('Enter your email and password.',true);try{await signInWithEmailAndPassword(auth,email,password);}catch(e){sayMessage(authError(e),true);}};
+window.planItCreateAccount=async()=>{const email=el('planit-auth-email').value.trim(),password=el('planit-auth-password').value;if(!email||password.length<6)return sayMessage('Enter an email and a password with at least 6 characters.',true);try{await createUserWithEmailAndPassword(auth,email,password);}catch(e){sayMessage(authError(e),true);}};
+window.planItGoogleSignIn=async()=>{try{await signInWithPopup(auth,new GoogleAuthProvider());}catch(e){sayMessage(authError(e),true);}};
+window.planItContinueGuest=()=>{window.setPlanItStorageMode('guest',{});window.planItCloseAccount();refresh(null);sync("Continuing as guest. Your data won't be saved.");if(window.renderDaily)window.renderDaily();if(window.renderCalendar)window.renderCalendar();};
+window.planItSignOut=async()=>{try{await signOut(auth);window.setPlanItStorageMode('guest',{});refresh(null);sync('Signed out. This session is now using temporary guest data.');window.location.reload();}catch(e){sync(authError(e));}};
+window.planItCloudSave=data=>{if(!currentUser||applyingRemoteState)return;clearTimeout(saveTimer);saveTimer=setTimeout(()=>{const ref=doc(db,'users',currentUser.uid,'data','state');writeQueue=writeQueue.then(()=>setDoc(ref,{state:data,updatedAt:serverTimestamp()},{merge:true})).then(()=>sync('All changes saved to your account.')).catch(e=>{console.error(e);sync('Cloud save failed. Check your connection and Firestore rules.');});},500);};
+onAuthStateChanged(auth,async user=>{
+ currentUser=user;refresh(user);if(!user)return;sync('Loading your private cloud data…');
+ try{
+  const ref=doc(db,'users',user.uid,'data','state'),snap=await getDoc(ref);
+  if(snap.exists()&&snap.data()?.state&&typeof snap.data().state==='object'){
+   applyingRemoteState=true;window.setPlanItStorageMode('cloud',snap.data().state);applyingRemoteState=false;
+   if(window.initApp)window.initApp();if(window.renderDaily)window.renderDaily();if(window.renderCalendar)window.renderCalendar();if(window.renderSettings)window.renderSettings();
+   sync('Your data is synced with your account.');
+  }else{
+   let local={};try{local=JSON.parse(localStorage.getItem('planit_v1')||'{}')||{};}catch{}
+   const hasLocal=Object.keys(local).length>0;
+   const migrate=hasLocal&&window.confirm('No PlanIt cloud data exists for this account. Upload the data currently saved in this browser to your account? Choose Cancel to start with a blank cloud account. Your browser copy will remain untouched.');
+   const initial=migrate?local:{};
+   applyingRemoteState=true;window.setPlanItStorageMode('cloud',initial);applyingRemoteState=false;
+   if(migrate)await setDoc(ref,{state:initial,updatedAt:serverTimestamp()});
+   if(window.initApp)window.initApp();if(window.renderDaily)window.renderDaily();if(window.renderCalendar)window.renderCalendar();if(window.renderSettings)window.renderSettings();
+   sync(migrate?'Browser data copied to your private cloud account.':'Cloud account ready. Your existing browser data was left unchanged.');
+  }
+  window.planItCloseAccount();
+ }catch(e){console.error('PlanIt cloud load failed',e);sync('Could not load cloud data. Your browser data has not been changed.');sayMessage('Cloud sync could not start. Check Firestore rules and your connection.',true);}
+});
 </script>
 </body>
 </html>
