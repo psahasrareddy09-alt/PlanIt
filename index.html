@@ -713,8 +713,60 @@ var groundingStep=0, breathInterval=null;
 var habYear=now.getFullYear(), habMonth=now.getMonth();
 var notesTimer=null;
 
-function loadState(){try{return JSON.parse(localStorage.getItem('planit_v1'))||{};}catch(e){return {};}}
-function save(){try{localStorage.setItem('planit_v1',JSON.stringify(state));}catch(e){}}
+// STORAGE LAYER
+// Keep the existing localStorage key so current PlanIt data remains compatible.
+// Guest mode is temporary (memory only); cloud mode will be connected after
+// Firebase Authentication and Firestore are configured.
+var PLANIT_STORAGE_KEY='planit_v1';
+var planitStorageMode='local'; // 'local' | 'guest' | 'cloud' (cloud is added in a later step)
+var planitGuestState=null;
+
+function clonePlanItState(value){
+  try{return JSON.parse(JSON.stringify(value||{}));}
+  catch(e){return {}; }
+}
+
+function loadState(){
+  if(planitStorageMode==='guest') return clonePlanItState(planitGuestState);
+  try{
+    var saved=localStorage.getItem(PLANIT_STORAGE_KEY);
+    return saved ? (JSON.parse(saved)||{}) : {};
+  }catch(e){
+    console.warn('PlanIt could not read locally saved data.',e);
+    return {};
+  }
+}
+
+function save(){
+  if(planitStorageMode==='guest'){
+    planitGuestState=clonePlanItState(state);
+    return true;
+  }
+  if(planitStorageMode==='cloud'){
+    // Cloud persistence will be implemented with Firebase in a later step.
+    console.warn('PlanIt cloud storage is not configured yet; local data was not changed.');
+    return false;
+  }
+  try{
+    localStorage.setItem(PLANIT_STORAGE_KEY,JSON.stringify(state));
+    return true;
+  }catch(e){
+    console.error('PlanIt could not save local data.',e);
+    return false;
+  }
+}
+
+// Switch storage deliberately. Entering guest mode starts with a clean temporary
+// state and never overwrites the user's existing local or future cloud data.
+function setPlanItStorageMode(mode,initialState){
+  if(mode!=='local'&&mode!=='guest'&&mode!=='cloud') throw new Error('Unknown PlanIt storage mode.');
+  planitStorageMode=mode;
+  if(mode==='guest') planitGuestState=clonePlanItState(initialState);
+  else if(mode==='local') planitGuestState=null;
+  state=mode==='guest' ? clonePlanItState(planitGuestState) : loadState();
+  return state;
+}
+
 var state=loadState();
 
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
