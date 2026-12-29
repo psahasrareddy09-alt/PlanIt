@@ -361,7 +361,16 @@ html[data-theme=spiderman] .popw{clip-path:polygon(50% 0,61% 20%,85% 8%,78% 32%,
 .dl-add-bar{grid-template-columns:minmax(0,1.4fr) 160px 110px minmax(0,1.5fr) auto}
 @media(max-width:768px){.ev-bar,.dl-add-bar{grid-template-columns:1fr}}
 </style>
-</head>
+
+<style id="planit-account-visibility-fix">
+#page-settings #planit-account-section{display:block!important;visibility:visible!important;opacity:1!important}
+#page-settings #planit-account-section button{min-height:38px}
+@media(max-width:520px){
+  #page-settings #planit-account-section{padding:15px!important}
+  #page-settings #planit-account-section button{width:100%}
+}
+</style>
+\n</head>
 <body>
 
 <canvas id="confetti-canvas"></canvas>
@@ -553,15 +562,19 @@ html[data-theme=spiderman] .popw{clip-path:polygon(50% 0,61% 20%,85% 8%,78% 32%,
     <div class="page" id="page-settings">
       <div class="page-title">Settings</div>
       <div class="page-sub">Personalise your Plan It.</div>
-      <div class="settings-section" id="planit-account-section">
-        <div class="settings-section-title">Account &amp; sync</div>
-        <div class="settings-row" style="align-items:center;gap:12px;flex-wrap:wrap">
-          <div style="flex:1;min-width:180px"><div id="planit-account-status" style="font-weight:600">Not signed in</div><div id="planit-account-detail" style="font-size:12px;opacity:.7;margin-top:3px">Sign in to sync your PlanIt data across devices.</div></div>
+      <section id="planit-account-section" aria-labelledby="planit-account-heading"
+        style="display:block!important;visibility:visible!important;opacity:1!important;position:relative;margin:0 0 26px;padding:18px 20px;border:1px solid var(--accent2,var(--border));border-radius:16px;background:var(--bg2,var(--panel));box-shadow:0 8px 24px rgba(0,0,0,.12);">
+        <div id="planit-account-heading" style="font-size:15px;font-weight:700;letter-spacing:.2px;margin-bottom:12px;">Account &amp; Sync</div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:190px;">
+            <div id="planit-account-status" style="font-weight:600;">Not signed in</div>
+            <div id="planit-account-detail" style="font-size:12px;opacity:.75;margin-top:4px;">Sign in to sync your PlanIt data across devices.</div>
+          </div>
           <button class="btn btn-primary" type="button" onclick="planItOpenAccount()">Sign in / Create account</button>
           <button class="btn" id="planit-signout" type="button" onclick="planItSignOut()" style="display:none">Sign out</button>
         </div>
-        <div id="planit-sync-status" style="font-size:12px;opacity:.7;margin-top:8px" aria-live="polite">Your existing browser data stays on this device until you choose to sync it.</div>
-      </div>
+        <div id="planit-sync-status" style="font-size:12px;opacity:.75;margin-top:12px;" aria-live="polite">Your existing browser data stays on this device until you choose to sync it.</div>
+      </section>
 
       <div class="settings-section">
         <div class="settings-section-title">Profile &amp; appearance</div>
