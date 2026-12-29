@@ -370,7 +370,7 @@ html[data-theme=spiderman] .popw{clip-path:polygon(50% 0,61% 20%,85% 8%,78% 32%,
   #page-settings #planit-account-section button{width:100%}
 }
 </style>
-\n</head>
+</head>
 <body>
 
 <canvas id="confetti-canvas"></canvas>
@@ -1939,7 +1939,7 @@ setMot();
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,GoogleAuthProvider,signInWithPopup,signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import { getFirestore,doc,getDoc,setDoc,serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { getFirestore,doc,getDoc,setDoc,onSnapshot,serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 const firebaseConfig = {
  apiKey:"AIzaSyCo9pBPNuxk5UN7QouZjD0MS2chwyCMyo0",
  authDomain:"planit-6a5f2.firebaseapp.com",
@@ -1949,7 +1949,19 @@ const firebaseConfig = {
  appId:"1:715262790961:web:38c0c7a32c76ba50efb410"
 };
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app);
-let currentUser=null,saveTimer=null,applyingRemoteState=false,writeQueue=Promise.resolve();
+let currentUser=null,saveTimer=null,applyingRemoteState=false,writeQueue=Promise.resolve(),writing=0,lastJSON='',pendingRemote=null,unsub=null;
+function canon(v){return JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.keys(x).sort().reduce((a,key)=>(a[key]=x[key],a),{}):x);}
+function busy(){const a=document.activeElement;return saveTimer!==null||writing>0||(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));}
+function applyRemote(r){
+ const mn=document.getElementById('main'),st=mn?mn.scrollTop:0,pg=document.querySelector('.page.active');
+ applyingRemoteState=true;window.setPlanItStorageMode('cloud',r);applyingRemoteState=false;lastJSON=canon(r);
+ if(window.applyTheme)window.applyTheme();if(window.setGreeting)window.setGreeting();if(window.renderCalendar)window.renderCalendar();
+ if(window.navigateTo&&pg)window.navigateTo(pg.id.replace('page-',''));
+ if(mn)mn.scrollTop=st;sync('Updated from another device.');
+}
+function flush(){if(!pendingRemote)return;if(busy()){setTimeout(flush,1500);return;}const r=pendingRemote;pendingRemote=null;applyRemote(r);}
+function listen(ref){unsub=onSnapshot(ref,snap=>{if(snap.metadata.hasPendingWrites||!snap.exists())return;const r=snap.data()?.state;if(!r||typeof r!=='object'||canon(r)===lastJSON)return;pendingRemote=r;flush();},e=>console.error('PlanIt live sync error',e));}
+window.addEventListener('focusout',()=>setTimeout(flush,400));
 const el=id=>document.getElementById(id);
 function sayMessage(t,error=false){const x=el('planit-account-message');if(x){x.textContent=t||'';x.style.color=error?'#f87171':'inherit';}}
 function sync(t){const x=el('planit-sync-status');if(x)x.textContent=t;}
@@ -1962,13 +1974,13 @@ window.planItCreateAccount=async()=>{const email=el('planit-auth-email').value.t
 window.planItGoogleSignIn=async()=>{try{await signInWithPopup(auth,new GoogleAuthProvider());}catch(e){sayMessage(authError(e),true);}};
 window.planItContinueGuest=()=>{window.setPlanItStorageMode('guest',{});window.planItCloseAccount();refresh(null);sync("Continuing as guest. Your data won't be saved.");if(window.renderDaily)window.renderDaily();if(window.renderCalendar)window.renderCalendar();};
 window.planItSignOut=async()=>{try{await signOut(auth);window.setPlanItStorageMode('guest',{});refresh(null);sync('Signed out. This session is now using temporary guest data.');window.location.reload();}catch(e){sync(authError(e));}};
-window.planItCloudSave=data=>{if(!currentUser||applyingRemoteState)return;clearTimeout(saveTimer);saveTimer=setTimeout(()=>{const ref=doc(db,'users',currentUser.uid,'data','state');writeQueue=writeQueue.then(()=>setDoc(ref,{state:data,updatedAt:serverTimestamp()},{merge:true})).then(()=>sync('All changes saved to your account.')).catch(e=>{console.error(e);sync('Cloud save failed. Check your connection and Firestore rules.');});},500);};
+window.planItCloudSave=data=>{if(!currentUser||applyingRemoteState)return;lastJSON=canon(data);clearTimeout(saveTimer);saveTimer=setTimeout(()=>{saveTimer=null;writing++;const ref=doc(db,'users',currentUser.uid,'data','state');writeQueue=writeQueue.then(()=>setDoc(ref,{state:data,updatedAt:serverTimestamp()})).then(()=>sync('All changes saved to your account.')).catch(e=>{console.error(e);sync('Cloud save failed. Check your connection and Firestore rules.');}).finally(()=>{writing--;});},500);};
 onAuthStateChanged(auth,async user=>{
- currentUser=user;refresh(user);if(!user)return;sync('Loading your private cloud data…');
+ if(unsub){unsub();unsub=null;}currentUser=user;refresh(user);if(!user)return;sync('Loading your private cloud data…');
  try{
   const ref=doc(db,'users',user.uid,'data','state'),snap=await getDoc(ref);
   if(snap.exists()&&snap.data()?.state&&typeof snap.data().state==='object'){
-   applyingRemoteState=true;window.setPlanItStorageMode('cloud',snap.data().state);applyingRemoteState=false;
+   applyingRemoteState=true;window.setPlanItStorageMode('cloud',snap.data().state);applyingRemoteState=false;lastJSON=canon(snap.data().state);
    if(window.initApp)window.initApp();if(window.renderDaily)window.renderDaily();if(window.renderCalendar)window.renderCalendar();if(window.renderSettings)window.renderSettings();
    sync('Your data is synced with your account.');
   }else{
@@ -1976,12 +1988,12 @@ onAuthStateChanged(auth,async user=>{
    const hasLocal=Object.keys(local).length>0;
    const migrate=hasLocal&&window.confirm('No PlanIt cloud data exists for this account. Upload the data currently saved in this browser to your account? Choose Cancel to start with a blank cloud account. Your browser copy will remain untouched.');
    const initial=migrate?local:{};
-   applyingRemoteState=true;window.setPlanItStorageMode('cloud',initial);applyingRemoteState=false;
+   applyingRemoteState=true;window.setPlanItStorageMode('cloud',initial);applyingRemoteState=false;lastJSON=canon(initial);
    if(migrate)await setDoc(ref,{state:initial,updatedAt:serverTimestamp()});
    if(window.initApp)window.initApp();if(window.renderDaily)window.renderDaily();if(window.renderCalendar)window.renderCalendar();if(window.renderSettings)window.renderSettings();
    sync(migrate?'Browser data copied to your private cloud account.':'Cloud account ready. Your existing browser data was left unchanged.');
   }
-  window.planItCloseAccount();
+  listen(ref);window.planItCloseAccount();
  }catch(e){console.error('PlanIt cloud load failed',e);sync('Could not load cloud data. Your browser data has not been changed.');sayMessage('Cloud sync could not start. Check Firestore rules and your connection.',true);}
 });
 </script>
